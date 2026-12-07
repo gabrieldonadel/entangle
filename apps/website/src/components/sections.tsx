@@ -1228,7 +1228,8 @@ export const Footer = () => (
         <a href={`${GITHUB_URL}/releases`} target="_blank" rel="noreferrer">
           Releases
         </a>
-        <a href="#">Privacy</a>
+        <a href="/support">Support</a>
+        <a href="/privacy">Privacy</a>
       </div>
     </div>
   </footer>

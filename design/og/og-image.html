@@ -1,0 +1,67 @@
+<!doctype html>
+<!-- Source for apps/website/public/og-image.png (1200x630). Export:
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --hide-scrollbars \
+    --window-size=1200,630 --virtual-time-budget=5000 \
+    --screenshot=apps/website/public/og-image.png design/og/og-image.html -->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500&family=JetBrains+Mono:wght@500&display=block" rel="stylesheet" />
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 1200px; height: 630px; overflow: hidden; }
+  body {
+    position: relative; color: #f5f7fa; font-family: "Inter", system-ui, sans-serif;
+    background:
+      radial-gradient(700px 420px at 12% 0%, rgba(163,187,214,.13), transparent 70%),
+      radial-gradient(600px 400px at 100% 100%, rgba(163,187,214,.10), transparent 70%),
+      linear-gradient(rgba(255,255,255,.025) 1px, transparent 1px) 0 0 / 42px 42px,
+      linear-gradient(90deg, rgba(255,255,255,.025) 1px, transparent 1px) 0 0 / 42px 42px,
+      #0e1014;
+  }
+  .brand { position: absolute; top: 48px; left: 64px; display: flex; align-items: center; gap: 12px;
+    font: 700 26px "Inter Tight", sans-serif; letter-spacing: -0.03em; }
+  .mono { position: absolute; font: 500 14px "JetBrains Mono", monospace; letter-spacing: .32em; color: #5a6378; }
+  .orbs { position: absolute; left: 44px; top: 170px; overflow: visible; }
+  .copy { position: absolute; left: 520px; right: 64px; top: 172px; }
+  h1 { font: 600 68px/1.03 "Inter Tight", sans-serif; letter-spacing: -0.035em; }
+  h1 span { background: linear-gradient(135deg, #d6e4f4, #7393b8); -webkit-background-clip: text;
+    background-clip: text; -webkit-text-fill-color: transparent; padding-right: .05em; }
+  p { margin-top: 26px; font-size: 25px; line-height: 1.4; color: #8a93a6; }
+</style>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute">
+    <defs>
+      <radialGradient id="orb" cx="35%" cy="30%" r="75%">
+        <stop offset="0%" stop-color="#D6E4F4" /><stop offset="55%" stop-color="#7393B8" /><stop offset="100%" stop-color="#2C3E58" />
+      </radialGradient>
+    </defs>
+  </svg>
+
+  <div class="brand">
+    <svg width="30" height="30" viewBox="0 0 30 30"><circle cx="15" cy="15" r="15" fill="url(#orb)" /></svg>
+    Entangle
+  </div>
+  <div class="mono" style="top:56px; right:64px">REMOTE TRACKPAD</div>
+
+  <svg class="orbs" width="440" height="300" viewBox="0 0 440 300">
+    <circle cx="104" cy="150" r="108" fill="#A3BBD6" opacity=".10" />
+    <circle cx="384" cy="150" r="66" fill="#A3BBD6" opacity=".10" />
+    <path d="M 104 150 Q 174 30 244 150 T 384 150" stroke="#D6E4F4" stroke-width="3"
+      stroke-dasharray="9 8" fill="none" stroke-linecap="round" opacity=".8" />
+    <circle cx="104" cy="150" r="84" fill="url(#orb)" />
+    <circle cx="384" cy="150" r="50" fill="url(#orb)" />
+    <ellipse cx="80" cy="112" rx="27" ry="17" fill="#fff" opacity=".78" />
+    <ellipse cx="370" cy="132" rx="16" ry="10.5" fill="#fff" opacity=".72" />
+  </svg>
+
+  <div class="copy">
+    <h1>Your Mac's pointer, <span>entangled</span> with your phone.</h1>
+    <p>Free, open-source trackpad, keyboard and media remote for your Mac.</p>
+  </div>
+
+  <div class="mono" style="bottom:48px; left:64px">IPHONE · IPAD · ANDROID</div>
+  <div class="mono" style="bottom:48px; right:64px">OPEN SOURCE</div>
+</body>
+</html>
