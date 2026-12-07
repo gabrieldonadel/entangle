@@ -5,6 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex" />
     <title>Page not found — Entangle</title>
+    <script>
+      // The host has no rewrite rules, so /pair/* lands here. Send it to the pair page with its query.
+      if (location.pathname.startsWith("/pair/")) location.replace("/pair" + location.search);
+    </script>
     <style>
       body { margin: 0; min-height: 100vh; display: grid; place-content: center; text-align: center;
         font-family: system-ui, sans-serif; background: #0b0b0f; color: #f2f2f5; }
