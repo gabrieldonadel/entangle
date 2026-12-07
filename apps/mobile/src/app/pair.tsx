@@ -25,6 +25,7 @@ export default function PairScreen() {
   const phase = useConnection((s) => s.phase);
   const target = useConnection((s) => s.target);
   const pairingError = useConnection((s) => s.pairingError);
+  const lastError = useConnection((s) => s.lastError);
   const retryPairing = useConnection((s) => s.retryPairing);
   const connectWithToken = useConnection((s) => s.connectWithToken);
   const disconnect = useConnection((s) => s.disconnect);
@@ -85,9 +86,10 @@ export default function PairScreen() {
             {target?.name ?? "This Mac"} needs your permission.
           </Text>
           <Text style={styles.lede}>
-            On your Mac, open Entangle and tap{" "}
-            <Text style={styles.strong}>Pair new device</Text>. Then enter the
-            code shown on the Mac.
+            On your Mac, open Entangle and click{" "}
+            <Text style={styles.strong}>Show pairing code</Text> or{" "}
+            <Text style={styles.strong}>+ Pair new</Text>. Then enter the code
+            shown on the Mac.
           </Text>
 
           <View style={styles.card}>
@@ -109,6 +111,12 @@ export default function PairScreen() {
             <Text style={styles.error}>
               Mac rejected the request: {pairingError}
             </Text>
+          ) : submitting && lastError ? (
+            // The connection keeps retrying, so say why nothing is happening.
+            <Text style={styles.error}>
+              {lastError}. Make sure both devices are on the same Wi-Fi
+              network. Still trying…
+            </Text>
           ) : null}
 
           <View style={styles.actions}>
@@ -124,7 +132,16 @@ export default function PairScreen() {
                 {submitting ? "Connecting…" : "Send code"}
               </Text>
             </Pressable>
-            <Pressable style={styles.ghost} onPress={() => disconnect()}>
+            <Pressable
+              style={styles.ghost}
+              onPress={() => {
+                disconnect();
+                // With deep-link params in the route, the idle redirect above
+                // does not fire, and `disconnect` cleared the target that
+                // "Send code" needs. Leave the screen explicitly.
+                if (hasDeepLinkParams) router.replace("/connect");
+              }}
+            >
               <Text style={styles.ghostLabel}>Cancel</Text>
             </Pressable>
           </View>
