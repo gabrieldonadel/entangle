@@ -1,4 +1,4 @@
-import { PROTOCOL_VERSION } from '@entangle/protocol';
+import { gyroToDelta, PROTOCOL_VERSION } from '@entangle/protocol';
 import type { PointerMoveMessage } from '@entangle/protocol';
 import { makeMutable, runOnJS } from 'react-native-reanimated';
 
@@ -52,10 +52,22 @@ const sendCount = makeMutable(0);
 // Configuration mirrored from the JS side; it changes rarely.
 const sensitivity = makeMutable(1.5);
 const diagEnabled = makeMutable(false);
+const airMouse = makeMutable(false);
 
-export function syncPointerConfig(config: { sensitivity?: number; diagEnabled?: boolean }): void {
+// The air mouse's clutch. One flag per gesture that can hold the finger: when
+// the hold-then-drag gesture wins, the pan is cancelled while the finger stays
+// down, and the order of those two callbacks is not something to rely on.
+const panHoldsFinger = makeMutable(false);
+const dragHoldsFinger = makeMutable(false);
+
+export function syncPointerConfig(config: {
+  sensitivity?: number;
+  diagEnabled?: boolean;
+  airMouse?: boolean;
+}): void {
   if (config.sensitivity != null) sensitivity.value = config.sensitivity;
   if (config.diagEnabled != null) diagEnabled.value = config.diagEnabled;
+  if (config.airMouse != null) airMouse.value = config.airMouse;
 }
 
 /** Reads and clears the counters. Called once a second from the JS side. */
@@ -196,4 +208,45 @@ export function endPointerGesture(): void {
   'worklet';
   flushPointer();
   gestureStarting.value = true;
+}
+
+// ── Air mouse ───────────────────────────────────────────────────────────────
+// Declared below the functions they call: a worklet captures what it calls
+// where it is declared, so one declared above its callee would capture
+// `undefined`.
+
+export function isAirMouse(): boolean {
+  'worklet';
+  return airMouse.value;
+}
+
+export function isFingerDown(): boolean {
+  'worklet';
+  return panHoldsFinger.value || dragHoldsFinger.value;
+}
+
+export function setFingerDown(gesture: 'pan' | 'drag', down: boolean): void {
+  'worklet';
+  if (gesture === 'pan') panHoldsFinger.value = down;
+  else dragHoldsFinger.value = down;
+  // The pan's onEnd normally closes the gesture, but a pan that never
+  // activated never ends — and in air mode a still finger is the whole point.
+  // The release closes it instead, so the tail is not left pending.
+  if (!down && airMouse.value && !isFingerDown()) endPointerGesture();
+}
+
+/**
+ * One gyroscope reading, taken once a frame by the surface.
+ *
+ * Feeds the finger's accumulator, so air movement leaves as ordinary `p.move`
+ * frames and the user's sensitivity is applied once, there.
+ */
+export function accumulateAirSample(rateX: number, rateZ: number, dtMs: number): void {
+  'worklet';
+  if (!airMouse.value || !isFingerDown()) return;
+  const { dx, dy } = gyroToDelta(rateX, rateZ, dtMs);
+  // A phone held still is not a movement: counting it would open an empty
+  // gesture and inflate the touch counter the diagnostics report.
+  if (dx === 0 && dy === 0) return;
+  accumulatePointer(dx, dy);
 }

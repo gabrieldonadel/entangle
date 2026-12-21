@@ -30,6 +30,8 @@ export default function SettingsScreen() {
   const setNaturalScroll = useSettings((s) => s.setNaturalScroll);
   const landscape = useSettings((s) => s.landscape);
   const setLandscape = useSettings((s) => s.setLandscape);
+  const airMouse = useSettings((s) => s.airMouse);
+  const setAirMouse = useSettings((s) => s.setAirMouse);
   const largeScreen = useIsLargeScreen();
 
   return (
@@ -78,6 +80,18 @@ export default function SettingsScreen() {
               </Text>
             </View>
             <Switch value={naturalScroll} onValueChange={setNaturalScroll} />
+          </View>
+        </View>
+
+        <View style={styles.card}>
+          <View style={styles.toggleRow}>
+            <View style={styles.toggleLabels}>
+              <Text style={styles.toggleTitle}>Air mouse</Text>
+              <Text style={styles.toggleSubtitle}>
+                Hold a finger on the trackpad and move the phone to move the cursor.
+              </Text>
+            </View>
+            <Switch value={airMouse} onValueChange={setAirMouse} />
           </View>
         </View>
 

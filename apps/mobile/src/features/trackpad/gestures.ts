@@ -1,6 +1,7 @@
 import * as Haptics from "expo-haptics";
 import { Gesture } from "react-native-gesture-handler";
-import { runOnJS } from "react-native-reanimated";
+import { makeMutable, runOnJS } from "react-native-reanimated";
+import type { SharedValue } from "react-native-reanimated";
 
 import { PROTOCOL_VERSION } from "@entangle/protocol";
 
@@ -8,6 +9,9 @@ import { sendMessage, sendPointerFrame } from "@/net/send";
 import {
   accumulatePointer,
   endPointerGesture,
+  isAirMouse,
+  isFingerDown,
+  setFingerDown,
   setStreamSender,
   startPointerGesture,
   takeSyncFrame,
@@ -48,6 +52,9 @@ const SWIPE_THRESHOLD_Y = 60;
 // cursor feel sluggish.
 const PAN_MIN_DISTANCE = Platform.OS === "android" ? 4 : 0;
 
+/** Height of the air mouse's drag bar, at the bottom of the surface. */
+export const DRAG_ZONE_HEIGHT = 96;
+
 // Drag state lives in a single-element object held by closure. RNGH builds
 // gesture callbacks via Reanimated's worklet pipeline; even with
 // `runOnJS(true)`, plain `let` bindings get captured by *value* at gesture
@@ -74,6 +81,16 @@ export interface TrackpadGestureOptions {
    * been pinned all along.
    */
   onTouchActivity?: (active: boolean) => void;
+  /**
+   * Air mouse only: the y where the drag bar starts, in the surface's
+   * coordinates. A finger that lands at or below it holds the left button.
+   *
+   * Hold-then-drag cannot work here: a still finger is the air mouse's normal
+   * grip, so every long movement would turn into a drag. A place on the pad
+   * is a trigger that time cannot set off. Its presence also means "air
+   * mode", so the UI-thread path is the only one that honours it.
+   */
+  dragZoneTop?: SharedValue<number>;
 }
 
 export function createTrackpadGestures(
@@ -83,6 +100,10 @@ export function createTrackpadGestures(
   const dragState: DragState = { value: false };
   const uiThread = options.uiThread === true;
   const onTouchActivity = options.onTouchActivity;
+  const dragZoneTop = uiThread ? options.dragZoneTop : undefined;
+  // A shared value, not `dragState`: it is written in one worklet and read in
+  // another, and only a shared value is certain to be the same object in both.
+  const zoneDrag = makeMutable(false);
 
   // Called back on the JS thread for the parts that cannot run on the UI one:
   // haptics, and the messages that travel on the WebSocket.
@@ -94,21 +115,43 @@ export function createTrackpadGestures(
     handlers.onDragEnd?.();
   };
 
+  // Touch activity follows the finger, not one gesture: the pan is cancelled
+  // when hold-then-drag wins, and the display link it keeps open is also what
+  // samples the gyroscope for the air mouse, so it must stay open for a drag.
+  const holdFinger = (gesture: "pan" | "drag", down: boolean) => {
+    'worklet';
+    const wasDown = isFingerDown();
+    setFingerDown(gesture, down);
+    const nowDown = isFingerDown();
+    if (onTouchActivity && nowDown !== wasDown) runOnJS(onTouchActivity)(nowDown);
+  };
+
   // Single-finger pan: cursor motion. No haptic on swipe.
   const pan = Gesture.Pan().minPointers(1).maxPointers(1).minDistance(PAN_MIN_DISTANCE);
   if (uiThread) {
     pan
-      .onBegin(() => {
+      .onBegin((event) => {
         'worklet';
-        if (onTouchActivity) runOnJS(onTouchActivity)(true);
+        holdFinger("pan", true);
+        if (dragZoneTop && event.y >= dragZoneTop.value) {
+          zoneDrag.value = true;
+          startPointerGesture();
+          runOnJS(dragBeginOnJs)();
+        }
       })
       .onFinalize(() => {
         'worklet';
-        if (onTouchActivity) runOnJS(onTouchActivity)(false);
+        holdFinger("pan", false);
+        if (zoneDrag.value) {
+          zoneDrag.value = false;
+          runOnJS(dragEndOnJs)();
+        }
       })
       .onChange((event) => {
         'worklet';
-        accumulatePointer(event.changeX, event.changeY);
+        // In air mode the finger is only the clutch; the gyroscope moves the
+        // cursor, and two sources would fight.
+        if (!isAirMouse()) accumulatePointer(event.changeX, event.changeY);
       })
       .onEnd(() => {
         'worklet';
@@ -143,6 +186,14 @@ export function createTrackpadGestures(
   const dragPan = Gesture.Pan().minPointers(1).maxPointers(1).activateAfterLongPress(450);
   if (uiThread) {
     dragPan
+      .onBegin(() => {
+        'worklet';
+        holdFinger("drag", true);
+      })
+      .onFinalize(() => {
+        'worklet';
+        holdFinger("drag", false);
+      })
       .onStart((event) => {
         'worklet';
         const traveled = Math.hypot(event.translationX, event.translationY);
@@ -153,10 +204,10 @@ export function createTrackpadGestures(
         }
       })
       // Drag motion and pan motion are the same frames on the wire; the Mac
-      // knows the button is down.
+      // knows the button is down. In air mode the gyroscope moves the drag.
       .onChange((event) => {
         'worklet';
-        accumulatePointer(event.changeX, event.changeY);
+        if (!isAirMouse()) accumulatePointer(event.changeX, event.changeY);
       })
       .onEnd(() => {
         'worklet';
@@ -227,7 +278,9 @@ export function createTrackpadGestures(
     .numberOfTaps(1)
     .maxDuration(250)
     .maxDistance(8)
-    .onStart(() => {
+    .onStart((event) => {
+      // The drag bar already pressed and released the button for this touch.
+      if (dragZoneTop && event.y >= dragZoneTop.value) return;
       void Haptics.selectionAsync();
       handlers.onTap?.();
     })
@@ -267,6 +320,9 @@ export function createTrackpadGestures(
     })
     .runOnJS(true);
 
+  if (dragZoneTop) {
+    return Gesture.Race(twoFingerDoubleTap, tap, threeFingerSwipe, scrollPan, pan);
+  }
   return Gesture.Race(
     twoFingerDoubleTap,
     tap,
