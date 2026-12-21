@@ -1,13 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
-import { SensorType, useAnimatedSensor, useFrameCallback } from 'react-native-reanimated';
+import {
+  SensorType,
+  useAnimatedSensor,
+  useFrameCallback,
+  useSharedValue,
+} from 'react-native-reanimated';
 import type { SharedValue, Value3D } from 'react-native-reanimated';
 
 import { useDiag } from '@/state/diag';
 import { useSettings } from '@/state/settings';
 
-import { createDefaultTrackpadHandlers, createTrackpadGestures } from './gestures';
+import {
+  createDefaultTrackpadHandlers,
+  createTrackpadGestures,
+  DRAG_ZONE_HEIGHT,
+} from './gestures';
 import { accumulateAirSample } from './uplink';
 
 export type LocalGestureEvent =
@@ -71,6 +80,10 @@ function Surface({
     accumulateAirSample(x, z, frameInfo.timeSincePreviousFrame ?? 0);
   }, false);
 
+  // Where the drag bar starts. Off the bottom until the surface is measured,
+  // so a touch before layout is never taken for a drag.
+  const dragZoneTop = useSharedValue(Number.MAX_SAFE_INTEGER);
+
   const idleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const setTouchActive = useCallback(
@@ -113,6 +126,7 @@ function Surface({
       return createTrackpadGestures(defaults, {
         uiThread: uiThreadPointer,
         onTouchActivity: setTouchActive,
+        dragZoneTop: gyro != null ? dragZoneTop : undefined,
       });
     }
     return createTrackpadGestures({
@@ -138,16 +152,25 @@ function Surface({
         onLocalGesture({ type: 'rightClick' });
       },
     });
-  }, [onLocalGesture, uiThreadPointer, setTouchActive]);
+  }, [onLocalGesture, uiThreadPointer, setTouchActive, gyro, dragZoneTop]);
 
   return (
     <GestureDetector gesture={gesture}>
-      <View style={styles.surface}>
-        <Text style={styles.hint}>
+      <View
+        style={styles.surface}
+        onLayout={(e) => {
+          dragZoneTop.set(e.nativeEvent.layout.height - DRAG_ZONE_HEIGHT);
+        }}>
+        {gyro != null && gyroAvailable ? (
+          <View style={styles.dragZone} pointerEvents="none">
+            <Text style={styles.dragZoneLabel}>Hold here to drag</Text>
+          </View>
+        ) : null}
+        <Text style={[styles.hint, gyro != null && styles.hintAboveDragZone]}>
           {gyro == null
             ? 'Drag · Tap · Double 2-finger tap = right-click · 2-finger drag = scroll · Hold then drag'
             : gyroAvailable
-              ? 'Hold and move the phone · Tap · Double 2-finger tap = right-click · 2-finger drag = scroll · Hold still, then move = drag'
+              ? 'Hold and move the phone · Tap · Double 2-finger tap = right-click · 2-finger drag = scroll'
               : 'No gyroscope on this device · Turn off Air mouse in Settings'}
         </Text>
       </View>
@@ -162,6 +185,25 @@ const styles = StyleSheet.create({
     backgroundColor: '#1c1c1e',
     justifyContent: 'flex-end',
     padding: 20,
+  },
+  dragZone: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: DRAG_ZONE_HEIGHT,
+    borderBottomLeftRadius: 16,
+    borderBottomRightRadius: 16,
+    backgroundColor: '#2c2c2e',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dragZoneLabel: {
+    color: '#8e8e93',
+    fontSize: 13,
+  },
+  hintAboveDragZone: {
+    marginBottom: DRAG_ZONE_HEIGHT,
   },
   hint: {
     color: '#3a3a3c',
