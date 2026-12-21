@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
-import { useFrameCallback } from 'react-native-reanimated';
+import { SensorType, useAnimatedSensor, useFrameCallback } from 'react-native-reanimated';
+import type { SharedValue, Value3D } from 'react-native-reanimated';
 
 import { useDiag } from '@/state/diag';
+import { useSettings } from '@/state/settings';
 
 import { createDefaultTrackpadHandlers, createTrackpadGestures } from './gestures';
+import { accumulateAirSample } from './uplink';
 
 export type LocalGestureEvent =
   | { type: 'move'; dx: number; dy: number }
@@ -28,16 +31,44 @@ export interface TrackpadSurfaceProps {
 const REFRESH_IDLE_MS = 1000;
 
 export function TrackpadSurface({ onLocalGesture }: TrackpadSurfaceProps = {}) {
+  const airMouse = useSettings((s) => s.airMouse);
+  const uiThreadPointer = useDiag((s) => s.uiThreadPointer);
+  // Only the UI-thread gestures hand the cursor to the gyroscope, and the demo
+  // never takes that path.
+  if (airMouse && uiThreadPointer && !onLocalGesture) return <AirMouseSurface />;
+  return <Surface onLocalGesture={onLocalGesture} />;
+}
+
+/**
+ * Owns the gyroscope. `useAnimatedSensor` starts the sensor when it mounts and
+ * has no switch to pause it, so the setting decides whether this mounts at all.
+ */
+function AirMouseSurface() {
+  // Adjusted so pitch follows the screen's horizontal edge when the landscape
+  // trackpad rotates the UI. Yaw turns about the screen's normal either way.
+  const gyro = useAnimatedSensor(SensorType.GYROSCOPE, { adjustToInterfaceOrientation: true });
+  return <Surface gyro={gyro.sensor} gyroAvailable={gyro.isAvailable} />;
+}
+
+function Surface({
+  onLocalGesture,
+  gyro,
+  gyroAvailable,
+}: TrackpadSurfaceProps & { gyro?: SharedValue<Value3D>; gyroAvailable?: boolean }) {
   const uiThreadPointer = useDiag((s) => s.uiThreadPointer);
   const highRefresh = useDiag((s) => s.highRefresh);
 
-  // An empty frame callback, purely to hold the display link open. Worklets
-  // runs its link at CAFrameRateRange(60, 120, 120) on a ProMotion screen and
-  // steps down when callbacks get expensive — this one costs nothing, so the
-  // panel stays at its maximum while a finger is down, and iOS delivers
-  // touches in step with the panel.
-  const frameCallback = useFrameCallback(() => {
+  // Holds the display link open while a finger is down. Worklets runs its link
+  // at CAFrameRateRange(60, 120, 120) on a ProMotion screen and steps down when
+  // callbacks get expensive — this one costs next to nothing, so the panel
+  // stays at its maximum, and iOS delivers touches in step with the panel.
+  // In air mode it also samples the gyroscope: the uplink integrates a rate
+  // over time, and the frame interval is the time.
+  const frameCallback = useFrameCallback((frameInfo) => {
     'worklet';
+    if (gyro == null) return;
+    const { x, z } = gyro.value;
+    accumulateAirSample(x, z, frameInfo.timeSincePreviousFrame ?? 0);
   }, false);
 
   const idleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -49,7 +80,8 @@ export function TrackpadSurface({ onLocalGesture }: TrackpadSurfaceProps = {}) {
         idleTimer.current = null;
       }
       if (active) {
-        if (highRefresh && !frameCallback.isActive) frameCallback.setActive(true);
+        // Air mode needs the callback whatever the refresh switch says.
+        if ((highRefresh || gyro != null) && !frameCallback.isActive) frameCallback.setActive(true);
         return;
       }
       idleTimer.current = setTimeout(() => {
@@ -57,14 +89,14 @@ export function TrackpadSurface({ onLocalGesture }: TrackpadSurfaceProps = {}) {
         if (frameCallback.isActive) frameCallback.setActive(false);
       }, REFRESH_IDLE_MS);
     },
-    [frameCallback, highRefresh],
+    [frameCallback, highRefresh, gyro],
   );
 
   // Turning the switch off mid-session should let the display settle back
   // down rather than wait for the next gesture.
   useEffect(() => {
-    if (!highRefresh && frameCallback.isActive) frameCallback.setActive(false);
-  }, [highRefresh, frameCallback]);
+    if (!highRefresh && gyro == null && frameCallback.isActive) frameCallback.setActive(false);
+  }, [highRefresh, gyro, frameCallback]);
 
   useEffect(() => {
     return () => {
@@ -112,7 +144,11 @@ export function TrackpadSurface({ onLocalGesture }: TrackpadSurfaceProps = {}) {
     <GestureDetector gesture={gesture}>
       <View style={styles.surface}>
         <Text style={styles.hint}>
-          Drag · Tap · Double 2-finger tap = right-click · 2-finger drag = scroll · Hold then drag
+          {gyro == null
+            ? 'Drag · Tap · Double 2-finger tap = right-click · 2-finger drag = scroll · Hold then drag'
+            : gyroAvailable
+              ? 'Hold and move the phone · Tap · Double 2-finger tap = right-click · 2-finger drag = scroll · Hold still, then move = drag'
+              : 'No gyroscope on this device · Turn off Air mouse in Settings'}
         </Text>
       </View>
     </GestureDetector>

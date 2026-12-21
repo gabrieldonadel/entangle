@@ -8,6 +8,9 @@ import { sendMessage, sendPointerFrame } from "@/net/send";
 import {
   accumulatePointer,
   endPointerGesture,
+  isAirMouse,
+  isFingerDown,
+  setFingerDown,
   setStreamSender,
   startPointerGesture,
   takeSyncFrame,
@@ -94,21 +97,34 @@ export function createTrackpadGestures(
     handlers.onDragEnd?.();
   };
 
+  // Touch activity follows the finger, not one gesture: the pan is cancelled
+  // when hold-then-drag wins, and the display link it keeps open is also what
+  // samples the gyroscope for the air mouse, so it must stay open for a drag.
+  const holdFinger = (gesture: "pan" | "drag", down: boolean) => {
+    'worklet';
+    const wasDown = isFingerDown();
+    setFingerDown(gesture, down);
+    const nowDown = isFingerDown();
+    if (onTouchActivity && nowDown !== wasDown) runOnJS(onTouchActivity)(nowDown);
+  };
+
   // Single-finger pan: cursor motion. No haptic on swipe.
   const pan = Gesture.Pan().minPointers(1).maxPointers(1).minDistance(PAN_MIN_DISTANCE);
   if (uiThread) {
     pan
       .onBegin(() => {
         'worklet';
-        if (onTouchActivity) runOnJS(onTouchActivity)(true);
+        holdFinger("pan", true);
       })
       .onFinalize(() => {
         'worklet';
-        if (onTouchActivity) runOnJS(onTouchActivity)(false);
+        holdFinger("pan", false);
       })
       .onChange((event) => {
         'worklet';
-        accumulatePointer(event.changeX, event.changeY);
+        // In air mode the finger is only the clutch; the gyroscope moves the
+        // cursor, and two sources would fight.
+        if (!isAirMouse()) accumulatePointer(event.changeX, event.changeY);
       })
       .onEnd(() => {
         'worklet';
@@ -143,6 +159,14 @@ export function createTrackpadGestures(
   const dragPan = Gesture.Pan().minPointers(1).maxPointers(1).activateAfterLongPress(450);
   if (uiThread) {
     dragPan
+      .onBegin(() => {
+        'worklet';
+        holdFinger("drag", true);
+      })
+      .onFinalize(() => {
+        'worklet';
+        holdFinger("drag", false);
+      })
       .onStart((event) => {
         'worklet';
         const traveled = Math.hypot(event.translationX, event.translationY);
@@ -153,10 +177,10 @@ export function createTrackpadGestures(
         }
       })
       // Drag motion and pan motion are the same frames on the wire; the Mac
-      // knows the button is down.
+      // knows the button is down. In air mode the gyroscope moves the drag.
       .onChange((event) => {
         'worklet';
-        accumulatePointer(event.changeX, event.changeY);
+        if (!isAirMouse()) accumulatePointer(event.changeX, event.changeY);
       })
       .onEnd(() => {
         'worklet';
