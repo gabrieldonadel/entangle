@@ -30,6 +30,7 @@ interface ServerState {
   port: number | null;
   serviceName: string | null;
   lanHost: string | null;
+  tailscaleHost: string | null;
   clients: Record<string, ClientInfo>;
   lastError: string | null;
   messageRate: number;
@@ -57,6 +58,7 @@ export const useServerStore = create<ServerState>((set, get) => ({
   port: null,
   serviceName: null,
   lanHost: EntangleServer.getLanHost(),
+  tailscaleHost: EntangleServer.getTailscaleHost(),
   clients: {},
   lastError: null,
   messageRate: 0,
@@ -140,7 +142,11 @@ export const useServerStore = create<ServerState>((set, get) => ({
 
 function applyStats(event: MessageStatsEvent) {
   const now = Date.now();
-  useServerStore.setState((state) => foldMessageStats(state, event, now));
+  useServerStore.setState((state) => ({
+    ...foldMessageStats(state, event, now),
+    // Tailscale can be turned on or off while the server runs.
+    tailscaleHost: EntangleServer.getTailscaleHost(),
+  }));
 }
 
 /** Strip the trailing `:port` so we key by IP/hostname only — must match

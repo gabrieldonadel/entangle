@@ -106,6 +106,10 @@ public class EntangleServerModule: Module {
       NetworkInterfaces.primaryIPv4()
     }
 
+    Function("getTailscaleHost") { () -> String? in
+      NetworkInterfaces.tailscaleIPv4()
+    }
+
     // MARK: - Pairing
 
     AsyncFunction("startPairing") { () -> [String: Any] in

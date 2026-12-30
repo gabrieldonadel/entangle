@@ -115,7 +115,7 @@ export default function PairScreen() {
             // The connection keeps retrying, so say why nothing is happening.
             <Text style={styles.error}>
               {lastError}. Make sure both devices are on the same Wi-Fi
-              network. Still trying…
+              network or the same tailnet. Still trying…
             </Text>
           ) : null}
 

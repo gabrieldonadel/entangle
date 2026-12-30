@@ -27,6 +27,7 @@ type NativeModuleType = {
   isAccessibilityTrusted(): boolean;
   promptAccessibility(): Promise<boolean>;
   getLanHost(): string | null;
+  getTailscaleHost(): string | null;
   startPairing(): Promise<PairingWindow>;
   stopPairing(): Promise<void>;
   forgetAllPaired(): Promise<void>;
@@ -113,6 +114,11 @@ export function getLanHost(): string | null {
   return nativeModule.getLanHost();
 }
 
+/** The Mac's Tailscale address, or null when Tailscale is off. */
+export function getTailscaleHost(): string | null {
+  return nativeModule.getTailscaleHost();
+}
+
 export function startPairing() {
   return nativeModule.startPairing();
 }
@@ -161,6 +167,7 @@ export default {
   isAccessibilityTrusted,
   promptAccessibility,
   getLanHost,
+  getTailscaleHost,
   startPairing,
   stopPairing,
   forgetAllPaired,

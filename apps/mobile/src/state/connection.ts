@@ -41,6 +41,7 @@ export type ConnectionPhase =
 
 const TRUSTED_TOKENS_KEY = 'entangle.trustedTokens';
 export const LAST_HOST_KEY = 'entangle.lastHost';
+const SAVED_MACS_KEY = 'entangle.savedMacs';
 
 /**
  * How long a socket may sit in CONNECTING before we give up on it.
@@ -58,6 +59,9 @@ export interface ConnectionTarget {
   name?: string;
   host: string;
   port: number;
+  /** The user typed this address, e.g. a Tailscale one. Bonjour cannot see past
+   *  the LAN, so it must neither look this Mac up nor replace the address. */
+  manual?: boolean;
 }
 
 interface ConnectionState {
@@ -71,6 +75,9 @@ interface ConnectionState {
   pairingError: string | null;
   trustedTokens: Record<string, string>;
   demo: boolean;
+  /** Macs reached by a typed address, since no scan will find them again. */
+  savedMacs: ConnectionTarget[];
+  forgetMac: (mac: ConnectionTarget) => void;
   connect: (target: ConnectionTarget) => void;
   connectWithToken: (input: {
     name?: string;
@@ -115,6 +122,10 @@ export const useConnection = create<ConnectionState>((set, get) => ({
   pairingError: null,
   trustedTokens: {},
   demo: false,
+  savedMacs: [],
+  forgetMac: (mac) => {
+    setSavedMacs(get().savedMacs.filter((saved) => !sameAddress(saved, mac)));
+  },
   connect: (target) => {
     if (get().demo) return;
     manuallyDisconnected = false;
@@ -248,7 +259,7 @@ async function openSocket() {
 
   // A Mac that restarted may be back on another port. Its Bonjour name is
   // the one thing that survives, so look it up before dialing.
-  if (reconnectAttempt > 0 && target.name) {
+  if (reconnectAttempt > 0 && target.name && !target.manual) {
     const found = await resolveMac(target.name);
     // Disconnected, or pointed at another Mac, while waiting.
     if (gen !== openGeneration) return;
@@ -391,6 +402,14 @@ function handleMessage(msg: Message) {
         const named = { ...target, name: msg.server.name };
         useConnection.setState({ target: named });
         persistLastHost(named);
+      }
+      // Saved here and not on tap, so a mistyped address is never kept.
+      if (target.manual) {
+        const { savedMacs } = useConnection.getState();
+        setSavedMacs([
+          ...savedMacs.filter((saved) => !sameAddress(saved, target)),
+          { ...target, name: msg.server.name },
+        ]);
       }
       // The offer carries the port and this session's token. Absent means the
       // Mac has no datagram listener, and pointer frames stay on this socket.
@@ -566,6 +585,15 @@ function persistLastHost(target: ConnectionTarget) {
   AsyncStorage.setItem(LAST_HOST_KEY, JSON.stringify(target)).catch(() => undefined);
 }
 
+function sameAddress(a: ConnectionTarget, b: ConnectionTarget): boolean {
+  return a.host === b.host && a.port === b.port;
+}
+
+function setSavedMacs(savedMacs: ConnectionTarget[]) {
+  useConnection.setState({ savedMacs });
+  AsyncStorage.setItem(SAVED_MACS_KEY, JSON.stringify(savedMacs)).catch(() => undefined);
+}
+
 async function persistTrustedTokens(tokens: Record<string, string>): Promise<void> {
   try {
     await AsyncStorage.setItem(TRUSTED_TOKENS_KEY, JSON.stringify(tokens));
@@ -580,6 +608,13 @@ void (async () => {
     if (parsed && typeof parsed === 'object') {
       useConnection.setState({ trustedTokens: parsed });
     }
+  } catch {}
+})();
+
+void (async () => {
+  try {
+    const parsed: unknown = JSON.parse((await AsyncStorage.getItem(SAVED_MACS_KEY)) ?? '[]');
+    if (Array.isArray(parsed)) useConnection.setState({ savedMacs: parsed });
   } catch {}
 })();
 

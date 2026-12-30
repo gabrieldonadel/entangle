@@ -14,6 +14,7 @@ export function ServerCard() {
   const phase = useServerStore((s) => s.phase);
   const port = useServerStore((s) => s.port);
   const serviceName = useServerStore((s) => s.serviceName);
+  const tailscaleHost = useServerStore((s) => s.tailscaleHost);
   const messageRate = useServerStore((s) => s.messageRate);
   const rateHistory = useServerStore((s) => s.rateHistory);
   const uptimeSeconds = useServerStore((s) => s.uptimeSeconds);
@@ -23,7 +24,7 @@ export function ServerCard() {
 
   return (
     <EntCard style={styles.card}>
-      <Heading title="Server" sub="LAN-only · Bonjour" density="compact" />
+      <Heading title="Server" sub={tailscaleHost ? "LAN · Tailscale" : "LAN-only · Bonjour"} density="compact" />
       <View style={styles.body}>
         <Row
           density="compact"
@@ -32,6 +33,17 @@ export function ServerCard() {
         />
         <Row density="compact" k="Service" v={serviceName ?? '—'} />
         <Row density="compact" k="Port" v={port != null ? String(port) : '—'} mono />
+        {tailscaleHost ? (
+          <Row
+            density="compact"
+            k="Tailscale"
+            v={
+              <Text selectable style={styles.address}>
+                {tailscaleHost}
+              </Text>
+            }
+          />
+        ) : null}
         <Row density="compact" k="Protocol" v={`entangle/v${PROTOCOL_VERSION}`} mono />
         <Row
           density="compact"
@@ -56,6 +68,11 @@ const styles = StyleSheet.create({
   },
   body: {
     paddingVertical: 6,
+  },
+  address: {
+    fontFamily: fonts.mono,
+    fontSize: 12,
+    color: tokens.textHigh,
   },
   rateValue: {
     flexDirection: 'row',
