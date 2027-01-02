@@ -1,7 +1,16 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import Svg, { Circle, Path } from "react-native-svg";
+
+import { isTailscaleHost, parseAddress } from "@entangle/protocol";
 
 import {
   C,
@@ -15,6 +24,8 @@ import { useDiscovery } from "@/net/discovery";
 import { LAST_HOST_KEY, useConnection, type ConnectionTarget } from "@/state/connection";
 import { Logo } from "@/components/Logo";
 
+/** Marks the typed address as the pending target; rows use their own key. */
+const ADDRESS_KEY = "address";
 
 export interface FindMacScreenProps {
   /**
@@ -40,29 +51,30 @@ export function FindMacScreen({ onBeforeConnect, onTryDemo }: FindMacScreenProps
   const disconnect = useConnection((s) => s.disconnect);
   const lastError = useConnection((s) => s.lastError);
   const connecting = phase === "connecting" || phase === "reconnecting";
-  const [pendingName, setPendingName] = useState<string | null>(null);
+  const savedMacs = useConnection((s) => s.savedMacs);
+  const forgetMac = useConnection((s) => s.forgetMac);
+  const [pendingKey, setPendingKey] = useState<string | null>(null);
+  const [addressOpen, setAddressOpen] = useState(false);
+  const [address, setAddress] = useState("");
+  const [addressInvalid, setAddressInvalid] = useState(false);
+  const addressPending = connecting && pendingKey === ADDRESS_KEY;
 
   const sortedServices = useMemo(
     () => services.slice().sort((a, b) => a.name.localeCompare(b.name)),
     [services],
   );
 
-  const handleTap = async (service: (typeof sortedServices)[number]) => {
-    const target: ConnectionTarget = {
-      name: service.name,
-      host: service.host,
-      port: service.port,
-    };
+  const handleTap = async (key: string, target: ConnectionTarget) => {
     // An attempt already in flight must never make the list untappable:
-    // tapping the pending row cancels it, tapping another switches to it.
+    // tapping the pending one cancels it, tapping another switches to it.
     if (connecting) {
       disconnect();
-      if (pendingName === service.name) {
-        setPendingName(null);
+      if (pendingKey === key) {
+        setPendingKey(null);
         return;
       }
     }
-    setPendingName(service.name);
+    setPendingKey(key);
     if (onBeforeConnect) await onBeforeConnect(target);
     connect(target);
     // Remembering the host is best-effort and must not gate the connect.
@@ -71,14 +83,25 @@ export function FindMacScreen({ onBeforeConnect, onTryDemo }: FindMacScreenProps
     );
   };
 
+  const handleAddress = () => {
+    const parsed = parseAddress(address);
+    setAddressInvalid(!parsed);
+    if (parsed) void handleTap(ADDRESS_KEY, { ...parsed, manual: true });
+  };
+
   return (
-    <>
+    <ScrollView
+      contentContainerStyle={styles.scroll}
+      keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets
+      showsVerticalScrollIndicator={false}
+    >
       {/* Minimal header — just the small orb logo. */}
       <View style={styles.header}>
         <Logo size={100} />
       </View>
 
-      <ScreenBody style={{ paddingTop: 8 }}>
+      <ScreenBody style={styles.body}>
         <Title size={36}>Find your Mac.</Title>
         <View style={{ marginTop: 14 }}>
           <Lede>
@@ -87,7 +110,7 @@ export function FindMacScreen({ onBeforeConnect, onTryDemo }: FindMacScreenProps
         </View>
 
         <View style={{ marginTop: 32, gap: 10 }}>
-          {sortedServices.length === 0 && !scanning ? (
+          {sortedServices.length === 0 && savedMacs.length === 0 && !scanning ? (
             <View style={styles.empty}>
               <Text style={styles.emptyText}>No Macs found yet.</Text>
             </View>
@@ -98,34 +121,109 @@ export function FindMacScreen({ onBeforeConnect, onTryDemo }: FindMacScreenProps
                 name={service.name}
                 host={`${service.host}:${service.port}`}
                 net="LAN"
-                selected={pendingName === service.name && connecting}
-                onPress={() => handleTap(service)}
+                selected={pendingKey === service.name && connecting}
+                onPress={() =>
+                  handleTap(service.name, {
+                    name: service.name,
+                    host: service.host,
+                    port: service.port,
+                  })
+                }
               />
             ))
           )}
+          {savedMacs.map((mac) => {
+            const key = `${mac.host}:${mac.port}`;
+            return (
+              <MacRow
+                key={key}
+                name={mac.name ?? mac.host}
+                host={key}
+                net={isTailscaleHost(mac.host) ? "Tailscale" : "Saved"}
+                selected={pendingKey === key && connecting}
+                onPress={() => handleTap(key, mac)}
+                onForget={() => forgetMac(mac)}
+              />
+            );
+          })}
         </View>
 
         {connecting ? (
           <Text style={styles.status}>
-            {phase === "reconnecting"
-              ? "Still trying — tap the Mac again to cancel."
-              : "Connecting — tap the Mac again to cancel."}
+            {phase === "reconnecting" ? "Still trying" : "Connecting"}
+            {addressPending ? "…" : " — tap the Mac again to cancel."}
           </Text>
         ) : lastError ? (
           <Text style={styles.error}>{lastError}</Text>
         ) : null}
 
-        <Pressable
-          onPress={rescan}
-          hitSlop={8}
-          style={styles.rescanRow}
-          disabled={scanning}
-        >
-          {scanning && <Spinner size={12} />}
-          <Text style={styles.rescanText}>
-            {scanning ? "Scanning" : "Rescan"}
-          </Text>
-        </Pressable>
+        <View style={styles.actionsRow}>
+          <Pressable
+            onPress={rescan}
+            hitSlop={8}
+            style={styles.rescanRow}
+            disabled={scanning}
+          >
+            {scanning && <Spinner size={12} />}
+            <Text style={styles.rescanText}>
+              {scanning ? "Scanning" : "Rescan"}
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={() => setAddressOpen((open) => !open)}
+            hitSlop={8}
+            style={styles.rescanRow}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: addressOpen }}
+          >
+            <Text style={styles.rescanText}>Enter address</Text>
+          </Pressable>
+        </View>
+
+        {addressOpen ? (
+          <View style={{ marginTop: 10, gap: 10 }}>
+            <View style={styles.addressRow}>
+              <TextInput
+                value={address}
+                onChangeText={(text) => {
+                  setAddress(text);
+                  setAddressInvalid(false);
+                }}
+                onSubmitEditing={addressPending ? undefined : handleAddress}
+                editable={!addressPending}
+                autoFocus
+                placeholder="100.x.y.z or Mac name"
+                placeholderTextColor={C.dim}
+                accessibilityLabel="Mac address"
+                autoCapitalize="none"
+                autoCorrect={false}
+                spellCheck={false}
+                keyboardType="url"
+                returnKeyType="go"
+                style={styles.addressInput}
+              />
+              <Pressable
+                onPress={handleAddress}
+                accessibilityRole="button"
+                style={styles.addressButton}
+              >
+                <Text style={styles.addressButtonText}>
+                  {addressPending ? "Cancel" : "Connect"}
+                </Text>
+              </Pressable>
+            </View>
+            {addressInvalid ? (
+              <Text style={[styles.error, { marginTop: 0 }]}>
+                Enter an IP address or a host name.
+              </Text>
+            ) : (
+              <Text style={styles.tipText}>
+                Away from your Wi‑Fi? Turn on Tailscale on both devices, then
+                enter the Tailscale address that Entangle shows on your Mac.
+              </Text>
+            )}
+          </View>
+        ) : null}
 
         {onTryDemo ? (
           <>
@@ -205,11 +303,11 @@ export function FindMacScreen({ onBeforeConnect, onTryDemo }: FindMacScreenProps
             />
           </Svg>
           <Text style={styles.tipText}>
-            {`Not seeing your Mac? Make sure the desktop app is running and you’re on the same Wi‑Fi.`}
+            {`Not seeing your Mac? Make sure the desktop app is running and you’re on the same Wi‑Fi, or enter its Tailscale address.`}
           </Text>
         </View>
       </ScreenBody>
-    </>
+    </ScrollView>
   );
 }
 
@@ -219,16 +317,25 @@ function MacRow({
   net,
   selected,
   onPress,
+  onForget,
 }: {
   name: string;
   host: string;
   net?: string;
   selected: boolean;
   onPress: () => void;
+  onForget?: () => void;
 }) {
   return (
     <Pressable
       onPress={onPress}
+      // The row is one element to VoiceOver, which hides the button inside it.
+      accessibilityActions={
+        onForget ? [{ name: "forget", label: `Forget ${name}` }] : undefined
+      }
+      onAccessibilityAction={(event) => {
+        if (event.nativeEvent.actionName === "forget") onForget?.();
+      }}
       style={[
         rowStyles.row,
         {
@@ -275,12 +382,73 @@ function MacRow({
             strokeLinejoin="round"
           />
         </Svg>
+      ) : onForget ? (
+        <Pressable
+          onPress={onForget}
+          hitSlop={14}
+          accessibilityRole="button"
+          accessibilityLabel={`Forget ${name}`}
+        >
+          <Svg width={16} height={16} viewBox="0 0 24 24">
+            <Path
+              d="M6 6l12 12M18 6L6 18"
+              stroke={C.muted}
+              strokeWidth={2}
+              strokeLinecap="round"
+              fill="none"
+            />
+          </Svg>
+        </Pressable>
       ) : null}
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
+  scroll: {
+    flexGrow: 1,
+  },
+  body: {
+    // Grow to fill the screen, but keep the content's own height so a long
+    // list scrolls instead of being squeezed.
+    flex: 0,
+    flexGrow: 1,
+    paddingTop: 8,
+  },
+  actionsRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+  },
+  addressRow: {
+    flexDirection: "row",
+    gap: 10,
+  },
+  addressInput: {
+    flex: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: C.borderStrong,
+    backgroundColor: C.bg2,
+    color: C.text,
+    fontSize: 14,
+    fontFamily: F.mono,
+  },
+  addressButton: {
+    justifyContent: "center",
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: C.borderStrong,
+    backgroundColor: C.accentSoft,
+  },
+  addressButtonText: {
+    color: C.text,
+    fontSize: 14,
+    fontWeight: "600",
+    fontFamily: F.body,
+  },
   header: {
     paddingHorizontal: 6,
     marginBottom: -32,

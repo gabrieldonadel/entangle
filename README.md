@@ -54,6 +54,8 @@ You're across the room. The Mac is plugged into the TV. The keyboard is buried u
 
 The mobile app advertises itself over **Bonjour / mDNS**. The desktop daemon listens on the LAN, the phone connects, and from then on every gesture is a tiny WebSocket frame on your local network. **No relay servers. No internet required.** If your router goes down, Entangle keeps working.
 
+Away from that network? Entangle also works over [Tailscale](https://tailscale.com). Turn it on for both devices, tap **Enter address** on the phone, and type the Tailscale address that the Mac app shows. Pair once over Tailscale; the phone then remembers the Mac.
+
 The wire format is a single shared TypeScript package — [`@entangle/protocol`](packages/shared) — imported by both clients, so the desktop and the phone can never disagree about what a message looks like.
 
 <br>

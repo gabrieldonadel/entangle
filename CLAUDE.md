@@ -68,6 +68,7 @@ Do not reintroduce `--ignore-workspace` or per-app `pnpm-lock.yaml` files — Xc
 - [codec.ts](packages/shared/src/codec.ts) — encode/decode helpers used by both sides.
 - [udp-policy.ts](packages/shared/src/udp-policy.ts) — when to trust the datagram path, pure and tested; it is the other half of the `udp.ok` contract.
 - [shortcuts.ts](packages/shared/src/shortcuts.ts) — maps a typed character back to the key it sits on, pure and tested. `k.text` carries no modifier mask, so a latched ⌘ can only reach the Mac as a `k.key`; gated on the `shortcuts` cap.
+- [address.ts](packages/shared/src/address.ts) — parses an address typed on the Connect screen and recognises Tailscale ones, pure and tested.
 - [metrics.ts](packages/shared/src/metrics.ts) — `percentile` / `summarize`, so the phone's diagnostics figures mean the same thing as the Mac's (which computes its own in Swift).
 
 Both apps reach this via TS path aliases:
@@ -113,6 +114,8 @@ The macOS app is a thin RN-macOS shell over a Swift Expo module that does the re
 - All wire messages must include `v: 1`. Increment `PROTOCOL_VERSION` (and update both sides) for breaking changes.
 - Modifier keys are sent as a `ModMask` bitfield using `ModFlags` (`Command|Option|Shift|Control|Fn`). Do not invent ad-hoc shapes.
 - Single root `pnpm-lock.yaml`. Always run `pnpm install` from the repo root — never with `--ignore-workspace`.
+- **Tailscale**: Bonjour does not cross a tailnet, so the phone dials a typed address (`ConnectionTarget.manual`), and the Mac shows its own under Server. A manual target skips the Bonjour lookup on reconnect. It is saved on `welcome`. The Mac trusts phones by IP address, so a phone paired over the LAN has to pair once more over Tailscale.
+- **Keep both `NWListener`s on IPv4** (`requireIPv4()` in [NetworkInterfaces.swift](apps/desktop/modules/entangle-server/ios/Util/NetworkInterfaces.swift)). A dual-stack listener never completes a connection that arrives on Tailscale's `utun` interface, for TCP or UDP, and reports no error.
 - Pointer frames take the **datagram path** when the Mac offers one: `welcome.udp` hands over a port and a session token, the phone wraps each frame as `{v, tk, m}` and sends it over UDP ([packages/entangle-udp](packages/entangle-udp), [DatagramServer.swift](apps/desktop/modules/entangle-server/ios/Server/DatagramServer.swift)). Everything else — pairing, dock, audio, state, ping — stays on the WebSocket.
 - The phone sends on **both** wires until the Mac confirms with `udp.ok`, and goes back to both if the confirmations stop; see [udp-policy.ts](packages/shared/src/udp-policy.ts). A blocked port is indistinguishable from a working one at the sending end, so never switch over without confirmation. Anything that acts on the cursor's position (a click, a drag boundary, a scroll) travels on the stream, so the phone puts the positioning frame on the stream too — ordering only holds within one transport.
 - `p.move` carries both a per-frame delta (`dx`/`dy`) and the gesture's running total (`cx`/`cy` with a gesture counter `g`). The Mac prefers the total and applies `total - lastApplied` ([PointerAccumulator.swift](apps/desktop/modules/entangle-server/ios/System/PointerAccumulator.swift)), so a lost, duplicated or late frame costs nothing. Keep sending both: a Mac that predates `cx`/`cy` still tracks the cursor from the deltas.

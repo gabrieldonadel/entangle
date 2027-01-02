@@ -54,6 +54,7 @@ final class WebSocketServer {
     let params = NWParameters(tls: nil, tcp: tcpOptions)
     params.allowLocalEndpointReuse = true
     params.includePeerToPeer = false
+    params.requireIPv4()
 
     let wsOptions = NWProtocolWebSocket.Options()
     wsOptions.autoReplyPing = true

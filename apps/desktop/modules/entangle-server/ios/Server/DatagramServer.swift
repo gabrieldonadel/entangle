@@ -34,6 +34,7 @@ final class DatagramServer {
     let params = NWParameters.udp
     params.allowLocalEndpointReuse = true
     params.includePeerToPeer = false
+    params.requireIPv4()
 
     let endpoint: NWEndpoint.Port = NWEndpoint.Port(rawValue: port) ?? .any
     let listener = try NWListener(using: params, on: endpoint)
